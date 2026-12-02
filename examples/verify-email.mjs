@@ -1,4 +1,4 @@
-import { InboxIt } from '@onedigitsa/inboxit-sdk';
+import { InboxIt } from '@inboxit/inboxit-sdk';
 import { env } from './env.mjs';
 
 const inboxit = new InboxIt({

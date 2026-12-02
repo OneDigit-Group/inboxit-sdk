@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
-import { InboxIt, InboxItAgent, InboxItError } from '@onedigitsa/inboxit-sdk';
+import { InboxIt, InboxItAgent, InboxItError } from '@inboxit/inboxit-sdk';
 
 async function localServer(t, handler) {
   const server = createServer(handler);

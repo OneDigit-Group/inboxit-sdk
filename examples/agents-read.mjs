@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { InboxItAgent, InboxItError } from '@onedigitsa/inboxit-sdk';
+import { InboxItAgent, InboxItError } from '@inboxit/inboxit-sdk';
 import { env } from './env.mjs';
 
 const agent = new InboxItAgent({

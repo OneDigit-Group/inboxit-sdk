@@ -1,6 +1,6 @@
 {
-  "name": "@onedigitsa/inboxit-sdk",
-  "version": "0.1.0",
+  "name": "@inboxit/inboxit-sdk",
+  "version": "0.1.1",
   "description": "Server-side TypeScript client for InboxIt email testing, agent inboxes and address verification",
   "license": "MIT",
   "type": "module",

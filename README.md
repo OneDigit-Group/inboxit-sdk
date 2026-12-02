@@ -5,7 +5,7 @@ The official server-side TypeScript client for [InboxIt](https://inboxit.wtf/). 
 Requires Node.js 22 or later. The SDK is ESM, ships TypeScript declarations, and has zero runtime dependencies.
 
 ```sh
-npm install @onedigitsa/inboxit-sdk
+npm install @inboxit/inboxit-sdk
 ```
 
 ## Choose a quickstart

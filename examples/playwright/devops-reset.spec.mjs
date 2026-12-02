@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { InboxIt } from '@onedigitsa/inboxit-sdk';
+import { InboxIt } from '@inboxit/inboxit-sdk';
 import { env } from '../env.mjs';
 
 test('the emailed reset link changes the test user password', async ({ page, request }) => {
