@@ -2,6 +2,8 @@
 
 The official server-side TypeScript client for [InboxIt](https://inboxit.wtf/). Run email tests in CI, read a dedicated agent inbox, or check an email address before using it in your application.
 
+Product pages: [InboxIt DevOps](https://inboxit.wtf/devops/) for email testing and the email API, and [InboxIt Agents](https://inboxit.wtf/agents/) for agent inboxes.
+
 Requires Node.js 22 or later. The SDK is ESM, ships TypeScript declarations, and has zero runtime dependencies.
 
 ```sh

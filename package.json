@@ -1,6 +1,7 @@
 {
   "name": "@inboxit/inboxit-sdk",
   "version": "0.1.1",
+  "homepage": "https://inboxit.wtf/devops/",
   "description": "Server-side TypeScript client for InboxIt email testing, agent inboxes and address verification",
   "license": "MIT",
   "type": "module",
