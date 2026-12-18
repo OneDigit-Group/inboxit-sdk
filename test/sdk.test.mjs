@@ -106,3 +106,22 @@ test('timeouts and explicit cancellation reject with distinct errors', async t =
   await assert.rejects(agent.listInboxes(), { code: 'timeout' });
   await assert.rejects(agent.listInboxes({ signal: AbortSignal.abort() }), { code: 'aborted' });
 });
+
+test('deleteTestInbox sends DELETE with auth and workspace headers and resolves body', async t => {
+  const received = [];
+  const origin = await localServer(t, async (request, response) => {
+    received.push({
+      method: request.method,
+      url: request.url,
+      token: request.headers.authorization,
+      workspace: request.headers['x-workspace-id'],
+    });
+    reply(response, 200, { id: 'box', deleted: true });
+  });
+  const client = new InboxIt({ apiKey: 'fixture-key', workspaceId: 'workspace', origin });
+  const result = await client.deleteTestInbox('box');
+  assert.deepEqual(received, [
+    { method: 'DELETE', url: '/api/v2/testing/inboxes/box', token: 'Bearer fixture-key', workspace: 'workspace' },
+  ]);
+  assert.deepEqual(result, { id: 'box', deleted: true });
+});
