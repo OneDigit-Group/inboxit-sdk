@@ -61,6 +61,20 @@ It reports the result, its reason, the credit charged, and the remaining balance
 
 Each method accepts an `AbortSignal` through its options. Errors are `InboxItError` instances with `status`, `code`, and `retryAfter` when available. The SDK makes one request per call. For an uncertain outcome on a billable check, reuse the same idempotency key on a retry. Treat links, HTML, and other email content as untrusted input.
 
+## Retry behavior
+
+The SDK automatically retries failed requests under the following conditions:
+
+- **Retryable status codes**: HTTP 429 (rate limited) and 5xx (server errors)
+- **Retryable methods**: Safe methods (`GET`, `HEAD`) and any request that includes an `Idempotency-Key` header
+- **Maximum attempts**: 4 total (1 initial + 3 retries)
+- **Backoff strategy**: Exponential backoff with full jitter (base 200ms, max 5s)
+- **Retry-After header**: When the server responds with a `Retry-After` header (seconds or HTTP-date), the SDK honors it, adding a small jitter (0–200ms)
+
+Requests that are not safe to retry (e.g., `POST`, `DELETE` without an `Idempotency-Key`) fail immediately on 429 or 5xx. Network errors, timeouts, and cancellations are never retried.
+
+The `InboxItError` class exposes `retryAfter` (the raw header value) so callers can implement their own scheduling if needed.
+
 ## Develop locally
 
 ```sh
