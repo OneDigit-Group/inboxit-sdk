@@ -51,6 +51,60 @@ function apiOrigin(value: string): string {
   return url.origin;
 }
 
+/** Maximum number of retry attempts (initial request + 3 retries = 4 total attempts). */
+const MAX_RETRIES = 3;
+/** Base delay in milliseconds for exponential backoff. */
+const BASE_DELAY_MS = 200;
+/** Maximum delay in milliseconds. */
+const MAX_DELAY_MS = 5000;
+
+/**
+ * Determines if a request is safe to retry.
+ * Safe methods: GET, HEAD
+ * Also safe if the request carries an Idempotency-Key header.
+ */
+function isRetryableRequest(method: string, idempotencyKey?: string): boolean {
+  const safeMethods = ['GET', 'HEAD'];
+  return safeMethods.includes(method.toUpperCase()) || idempotencyKey !== undefined;
+}
+
+/**
+ * Parses the Retry-After header value.
+ * Returns delay in milliseconds, or null if the header is not present or invalid.
+ * Supports both seconds (integer) and HTTP-date formats.
+ */
+function parseRetryAfter(header: string | null): number | null {
+  if (!header) return null;
+  const seconds = Number(header);
+  if (!Number.isNaN(seconds) && seconds >= 0) {
+    return seconds * 1000;
+  }
+  // Try parsing as HTTP-date
+  const date = Date.parse(header);
+  if (!Number.isNaN(date)) {
+    const delay = date - Date.now();
+    return delay > 0 ? delay : 0;
+  }
+  return null;
+}
+
+/**
+ * Calculates the next retry delay with exponential backoff and jitter.
+ * @param attempt - The current attempt number (0-indexed)
+ * @param retryAfter - Optional Retry-After delay in milliseconds from the server
+ * @returns Delay in milliseconds
+ */
+function calculateRetryDelay(attempt: number, retryAfter: number | null): number {
+  // If server provided Retry-After, use it (with a small jitter)
+  if (retryAfter !== null) {
+    const jitter = Math.random() * 200; // 0-200ms jitter
+    return Math.min(retryAfter + jitter, MAX_DELAY_MS);
+  }
+  // Exponential backoff with full jitter: random value between 0 and min(2^attempt * base, max)
+  const exponentialDelay = Math.min(BASE_DELAY_MS * 2 ** attempt, MAX_DELAY_MS);
+  return Math.random() * exponentialDelay;
+}
+
 export function transport(
   token: string,
   origin: string,
@@ -73,45 +127,71 @@ export function transport(
     if (options.idempotencyKey !== undefined) headers['Idempotency-Key'] = options.idempotencyKey;
     if (options.body) headers['Content-Type'] = 'application/json';
 
+    const method = options.method ?? 'GET';
     const deadline = AbortSignal.timeout(timeoutMs);
     const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
-    let response: Response;
-    try {
-      response = await fetch(new URL('/api/v2' + path, base), {
-        method: options.method ?? 'GET',
-        headers,
-        body: options.body ? JSON.stringify(options.body) : undefined,
-        redirect: 'manual',
-        signal,
-      });
-    } catch {
-      if (options.signal?.aborted) throw new InboxItError('InboxIt request cancelled.', undefined, 'aborted');
-      if (deadline.aborted) throw new InboxItError('InboxIt request timed out.', undefined, 'timeout');
-      throw new InboxItError('Could not reach the InboxIt API.', undefined, 'network_error');
-    }
-    if (response.status >= 300 && response.status < 400) {
-      await response.body?.cancel().catch(() => {});
-      throw new InboxItError('Unexpected redirect from the InboxIt API.', response.status, 'redirect');
-    }
 
-    let data: unknown;
-    try {
-      data = await response.json();
-    } catch {
-      if (options.signal?.aborted) throw new InboxItError('InboxIt request cancelled.', undefined, 'aborted');
-      if (deadline.aborted) throw new InboxItError('InboxIt request timed out.', undefined, 'timeout');
+    let attempt = 0;
+    let lastError: InboxItError | undefined;
+
+    while (true) {
+      let response: Response;
+      try {
+        response = await fetch(new URL('/api/v2' + path, base), {
+          method,
+          headers,
+          body: options.body ? JSON.stringify(options.body) : undefined,
+          redirect: 'manual',
+          signal,
+        });
+      } catch {
+        if (options.signal?.aborted) throw new InboxItError('InboxIt request cancelled.', undefined, 'aborted');
+        if (deadline.aborted) throw new InboxItError('InboxIt request timed out.', undefined, 'timeout');
+        throw new InboxItError('Could not reach the InboxIt API.', undefined, 'network_error');
+      }
+      if (response.status >= 300 && response.status < 400) {
+        await response.body?.cancel().catch(() => {});
+        throw new InboxItError('Unexpected redirect from the InboxIt API.', response.status, 'redirect');
+      }
+
+      let data: unknown;
+      try {
+        data = await response.json();
+      } catch {
+        if (options.signal?.aborted) throw new InboxItError('InboxIt request cancelled.', undefined, 'aborted');
+        if (deadline.aborted) throw new InboxItError('InboxIt request timed out.', undefined, 'timeout');
+      }
+      if (!response.ok) {
+        const apiError = data as { code?: unknown } | null | undefined;
+        const code = typeof apiError?.code === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(apiError.code)
+          ? apiError.code
+          : undefined;
+        const retryAfterHeader = response.headers.get('retry-after');
+        const retryAfterMs = parseRetryAfter(retryAfterHeader);
+        const error = new InboxItError(
+          `InboxIt API returned HTTP ${response.status}.`,
+          response.status,
+          code,
+          retryAfterHeader ?? undefined,
+        );
+
+        // Check if we should retry
+        const isRetryableStatus = response.status === 429 || (response.status >= 500 && response.status < 600);
+        const canRetry = attempt < MAX_RETRIES && isRetryableStatus && isRetryableRequest(method, options.idempotencyKey);
+
+        if (canRetry) {
+          attempt++;
+          const delay = calculateRetryDelay(attempt - 1, retryAfterMs);
+          await new Promise(resolve => setTimeout(resolve, delay));
+          continue;
+        }
+
+        throw error;
+      }
+      if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        throw new InboxItError('Unexpected response from the InboxIt API.', response.status, 'invalid_response');
+      }
+      return data as T;
     }
-    if (!response.ok) {
-      const apiError = data as { code?: unknown } | null | undefined;
-      const code = typeof apiError?.code === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(apiError.code)
-        ? apiError.code
-        : undefined;
-      const retryAfter = response.headers.get('retry-after') ?? undefined;
-      throw new InboxItError(`InboxIt API returned HTTP ${response.status}.`, response.status, code, retryAfter);
-    }
-    if (!data || typeof data !== 'object' || Array.isArray(data)) {
-      throw new InboxItError('Unexpected response from the InboxIt API.', response.status, 'invalid_response');
-    }
-    return data as T;
   };
 }
